@@ -15,8 +15,8 @@ class UpdateTaskRequest extends FormRequest
     {
         return [
             'project_id' => ['sometimes', 'exists:projects,id'],
-            'title' => ['required', 'string', 'max:255'],
-            'status' => ['in:todo'],
+            'title' => ['sometimes', 'required', 'string', 'max:255'],
+            'status' => ['sometimes', 'in:todo,doing,done'],
             'description' => ['nullable', 'string'],
         ];
     }

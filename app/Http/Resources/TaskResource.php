@@ -13,7 +13,8 @@ class TaskResource extends JsonResource
             'id' => $this->id,
             'title' => $this->title,
             'description' => $this->description,
-            'create_at' => $this->create_at,
+            'status' => $this->status,
+            'create_at' => $this->created_at,
             'project' => new ProjectResource($this->whenLoaded('project')),
         ];
     }
