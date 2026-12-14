@@ -14,7 +14,14 @@ class ProjectController extends Controller
 {
     public function index(Request $request)
     {
-        $project = Project::with(['tasks'])
+        $project = Project::with(['tasks', 'owner'])
+            ->when(
+                $request->user()->role !== 'admin',
+                fn ($q) => $q->where(function ($sub) use ($request) {
+                    $sub->where('owner_id', $request->user()->id)
+                        ->orWhereHas('tasks', fn ($t) => $t->where('assignee_id', $request->user()->id));
+                }),
+            )
             ->when($request->search, fn ($q, $search) => $q->where('name', 'like', "%{$search}%"))
             ->paginate(20);
 
@@ -23,14 +30,19 @@ class ProjectController extends Controller
 
     public function store(StoreProjectRequest $request)
     {
-        $project = Project::create($request->validated());
+        $project = Project::create([
+            ...$request->validated(),
+            'owner_id' => $request->user()->id,
+        ]);
+        $project->load(['owner']);
 
         return response()->json($project, 201);
     }
 
     public function show(Project $project)
     {
-        $project->load(['tasks']);
+        Gate::authorize('view', $project);
+        $project->load(['tasks', 'owner']);
 
         return new ProjectResource($project);
     }
@@ -39,6 +51,7 @@ class ProjectController extends Controller
     {
         Gate::authorize('update', $project);
         $project->update($request->validated());
+        $project->load(['owner']);
 
         return response()->json($project);
     }

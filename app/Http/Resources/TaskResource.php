@@ -15,6 +15,7 @@ class TaskResource extends JsonResource
             'description' => $this->description,
             'status' => $this->status,
             'create_at' => $this->created_at,
+            'assignee' => new UserResource($this->whenLoaded('assignee')),
             'project' => new ProjectResource($this->whenLoaded('project')),
         ];
     }

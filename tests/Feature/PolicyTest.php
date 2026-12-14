@@ -112,11 +112,23 @@ class PolicyTest extends TestCase
             ->assertStatus(200);
     }
 
-    public function test_assignee_can_update_task(): void
+    public function test_assignee_cannot_update_task_details_or_assign_but_can_update_status(): void
     {
         $this->actingAs($this->assignee)
             ->putJson("/api/tasks/{$this->task->id}", [
                 'title' => 'Assignee Edited Task',
+            ])
+            ->assertStatus(403);
+
+        $this->actingAs($this->assignee)
+            ->postJson("/api/tasks/{$this->task->id}/assign", [
+                'assignee_id' => $this->otherMember->id,
+            ])
+            ->assertStatus(403);
+
+        $this->actingAs($this->assignee)
+            ->patchJson("/api/tasks/{$this->task->id}/status", [
+                'status' => 'doing',
             ])
             ->assertStatus(200);
     }
@@ -209,5 +221,59 @@ class PolicyTest extends TestCase
             'email' => 'wrong@test.com',
             'password' => 'wrong-pass',
         ])->assertStatus(429);
+    }
+
+    public function test_other_member_cannot_view_task_or_project_returns_403(): void
+    {
+        $this->actingAs($this->otherMember)
+            ->getJson("/api/tasks/{$this->task->id}")
+            ->assertStatus(403);
+
+        $this->actingAs($this->otherMember)
+            ->getJson("/api/projects/{$this->project->id}")
+            ->assertStatus(403);
+    }
+
+    public function test_other_member_cannot_create_task_in_another_users_project_returns_403(): void
+    {
+        $this->actingAs($this->otherMember)
+            ->postJson('/api/tasks', [
+                'project_id' => $this->project->id,
+                'title' => 'Unauthorized Task',
+            ])
+            ->assertStatus(403);
+    }
+
+    public function test_creating_project_sets_authenticated_user_as_owner(): void
+    {
+        $this->actingAs($this->otherMember)
+            ->postJson('/api/projects', [
+                'name' => 'My Owned Project',
+                'description' => 'Owned by otherMember',
+            ])
+            ->assertStatus(201);
+
+        $this->assertDatabaseHas('projects', [
+            'name' => 'My Owned Project',
+            'owner_id' => $this->otherMember->id,
+        ]);
+    }
+
+    public function test_project_index_is_scoped_to_owner_and_assignee(): void
+    {
+        $this->actingAs($this->otherMember)
+            ->getJson('/api/projects')
+            ->assertStatus(200)
+            ->assertJsonCount(0, 'data');
+
+        $this->actingAs($this->assignee)
+            ->getJson('/api/projects')
+            ->assertStatus(200)
+            ->assertJsonCount(1, 'data');
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/projects')
+            ->assertStatus(200)
+            ->assertJsonCount(1, 'data');
     }
 }

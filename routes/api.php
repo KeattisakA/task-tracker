@@ -22,6 +22,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::apiResource('projects', ProjectController::class);
 
     Route::post('/logout', [AuthController::class, 'logout']);
+    Route::get('/users', [AuthController::class, 'users']);
     Route::match(['get', 'post'], '/me', [AuthController::class, 'me']);
     Route::patch('/me', [AuthController::class, 'updateProfile']);
     Route::get('/comments', [CommentController::class, 'allComments']);
@@ -29,8 +30,10 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/tasks/{task}/comments', [CommentController::class, 'index']);
     Route::post('/tasks/{task}/comments', [CommentController::class, 'store']);
     Route::delete('/comments/{comment}', [CommentController::class, 'destroy']);
+    
 
     Route::post('/tasks/{task}/assign', [TaskController::class, 'assign']);
+    Route::patch('/tasks/{task}/status', [TaskController::class, 'updateStatus']);
 
     Route::post('/projects/{project}/report', [ProjectController::class, 'generateReport']);
 
