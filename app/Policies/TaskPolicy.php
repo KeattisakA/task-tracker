@@ -26,7 +26,7 @@ class TaskPolicy
      */
     public function view(User $user, Task $task): bool
     {
-        return $user->id === $task->project->owner_id
+        return $user->id === $task->project?->owner_id
             || $user->id === $task->assignee_id;
     }
 
@@ -43,9 +43,27 @@ class TaskPolicy
      */
     public function update(User $user, Task $task): bool
     {
+        // อนุญาตเฉพาะ: เจ้าของ Project (หรือ admin ผ่าน before)
+        return $user->id === $task->project?->owner_id;
+    }
+
+    /**
+     * Determine whether the user can update the task status.
+     */
+    public function updateStatus(User $user, Task $task): bool
+    {
         // อนุญาตถ้า: เป็นเจ้าของ Project หรือ เป็นคนที่ถูกมอบหมายงานนี้ (Assignee)
-        return $user->id === $task->project->owner_id
+        return $user->id === $task->project?->owner_id
             || $user->id === $task->assignee_id;
+    }
+
+    /**
+     * Determine whether the user can assign the task.
+     */
+    public function assign(User $user, Task $task): bool
+    {
+        // อนุญาตเฉพาะ: เจ้าของ Project (หรือ admin ผ่าน before)
+        return $user->id === $task->project?->owner_id;
     }
 
     /**
@@ -54,7 +72,7 @@ class TaskPolicy
     public function delete(User $user, Task $task): bool
     {
         // อนุญาตเฉพาะ: เจ้าของ Project เท่านั้นที่จะลบได้
-        return $user->id === $task->project->owner_id;
+        return $user->id === $task->project?->owner_id;
     }
 
     /**

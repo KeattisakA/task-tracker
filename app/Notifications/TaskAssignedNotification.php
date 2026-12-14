@@ -40,17 +40,35 @@ class TaskAssignedNotification extends Notification implements ShouldQueue
     public function toMail(object $notifiable): MailMessage
     {
         try {
+            $this->task->loadMissing(['project.owner']);
+            $subject = "Task Assigned: {$this->task->title}";
+
             Log::channel('email')->info('Task assigned email sending', [
                 'task_id' => $this->task->id,
                 'to_email' => $notifiable->email,
-                'subject' => 'You have a new task',
+                'subject' => $subject,
             ]);
 
             // throw new \Exception('จำลองการส่งอีเมลล้มเหลว (SMTP Error)');
 
-            return (new MailMessage)
-                ->subject('You have a new task')
-                ->line($this->task->title);
+            $mail = (new MailMessage)
+                ->subject($subject)
+                ->greeting("Hello {$notifiable->name},")
+                ->line('You have been assigned to the following task:')
+                ->line("Task: {$this->task->title} (#{$this->task->id})")
+                ->line('Project: '.($this->task->project?->name ?? 'General'))
+                ->line("Status: {$this->task->status}")
+                ->line('Description: '.($this->task->description ?: '-'));
+
+            if ($this->task->project?->owner) {
+                $mail->line("Project Owner: {$this->task->project->owner->name}");
+            }
+
+            $frontendUrl = rtrim(env('FRONTEND_URL', 'http://localhost:4200'), '/');
+
+            return $mail
+                ->action('View Task', "{$frontendUrl}/tasks/{$this->task->id}")
+                ->line('Please check the task details and update its status when you begin working.');
         } catch (Throwable $e) {
             Log::channel('email')->error('Task assigned email failed', [
                 'task_id' => $this->task->id,

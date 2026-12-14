@@ -13,6 +13,7 @@ class ProjectResource extends JsonResource
             'id' => $this->id,
             'name' => $this->name,
             'description' => $this->description,
+            'owner' => new UserResource($this->whenLoaded('owner')),
             'create_at' => $this->create_at,
         ];
     }
