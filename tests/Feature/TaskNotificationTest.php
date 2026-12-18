@@ -10,6 +10,7 @@ use App\Notifications\TaskAssignedNotification;
 use App\Services\TaskService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification;
 use Tests\TestCase;
 
@@ -98,14 +99,46 @@ class TaskNotificationTest extends TestCase
         $this->assertEquals(['mail', 'database'], $channels);
 
         $mail = $notification->toMail($this->assignee);
-        $this->assertEquals('You have a new task', $mail->subject);
-        $this->assertContains('Design API Architecture', $mail->introLines);
+        $this->assertEquals('Task Assigned: Design API Architecture', $mail->subject);
+        $this->assertContains("Task: Design API Architecture (#{$this->task->id})", $mail->introLines);
 
         $data = $notification->toArray($this->assignee);
         $this->assertEquals([
             'task_id' => $this->task->id,
             'title' => 'Design API Architecture',
         ], $data);
+    }
+
+    public function test_creating_task_with_assignee_queues_and_processes_mail_and_database_notifications(): void
+    {
+        config(['queue.default' => 'database', 'mail.default' => 'array']);
+        $mailTransport = Mail::mailer('array')->getSymfonyTransport();
+        $payload = ['project_id' => $this->project->id, 'title' => 'New assigned task'];
+
+        $this->actingAs($this->owner)
+            ->postJson('/api/tasks', $payload)
+            ->assertCreated();
+        $this->assertDatabaseCount('jobs', 0);
+
+        $response = $this->postJson('/api/tasks', [
+            ...$payload,
+            'assignee_id' => $this->assignee->id,
+        ])->assertCreated()->assertJsonPath('assignee.id', $this->assignee->id);
+
+        $this->assertDatabaseCount('jobs', 2);
+        $this->assertDatabaseCount('notifications', 0);
+
+        $this->artisan('queue:work', [
+            'connection' => 'database',
+            '--stop-when-empty' => true,
+            '--sleep' => 0,
+        ])->assertExitCode(0);
+
+        $this->assertDatabaseCount('jobs', 0);
+        $this->assertDatabaseCount('failed_jobs', 0);
+        $this->assertDatabaseCount('notifications', 1);
+        $this->assertSame($response->json('id'), $this->assignee->notifications()->sole()->data['task_id']);
+        $this->assertCount(1, $mailTransport->messages());
     }
 
     public function test_assign_endpoint_updates_assignee_and_dispatches_notification(): void
@@ -156,10 +189,12 @@ class TaskNotificationTest extends TestCase
     {
         Event::fake([TaskAssigned::class]);
 
+        $this->task->load('assignee');
         $service = new TaskService;
         $updatedTask = $service->assign($this->task, $this->otherMember);
 
         $this->assertEquals($this->otherMember->id, $updatedTask->assignee_id);
+        $this->assertTrue($updatedTask->assignee->is($this->otherMember));
         $this->assertDatabaseHas('tasks', [
             'id' => $this->task->id,
             'assignee_id' => $this->otherMember->id,

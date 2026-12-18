@@ -86,6 +86,46 @@ class PolicyTest extends TestCase
             ->assertStatus(401);
     }
 
+    public function test_task_index_keeps_scope_and_filters_when_changing_page(): void
+    {
+        for ($i = 1; $i <= 21; $i++) {
+            $lastTask = Task::create([
+                'project_id' => $this->project->id,
+                'assignee_id' => $this->assignee->id,
+                'title' => "Release step {$i}",
+                'status' => 'done',
+            ]);
+        }
+
+        Task::create([
+            'project_id' => $this->project->id,
+            'assignee_id' => $this->otherMember->id,
+            'title' => 'Release step for another member',
+            'status' => 'done',
+        ]);
+        Task::create([
+            'project_id' => $this->project->id,
+            'assignee_id' => $this->assignee->id,
+            'title' => 'Release follow-up',
+            'status' => 'todo',
+        ]);
+        Task::create([
+            'project_id' => $this->project->id,
+            'assignee_id' => $this->assignee->id,
+            'title' => 'Unrelated task',
+            'status' => 'done',
+        ]);
+
+        $this->actingAs($this->assignee)
+            ->getJson('/api/tasks?search=Release&status=done&page=2')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $lastTask->id)
+            ->assertJsonPath('meta.current_page', 2)
+            ->assertJsonPath('meta.last_page', 2)
+            ->assertJsonPath('meta.total', 21);
+    }
+
     public function test_admin_can_update_and_delete_any_task(): void
     {
         $this->actingAs($this->admin)
@@ -232,6 +272,41 @@ class PolicyTest extends TestCase
         $this->actingAs($this->otherMember)
             ->getJson("/api/projects/{$this->project->id}")
             ->assertStatus(403);
+    }
+
+    public function test_project_task_filter_includes_all_project_tasks_for_admin_and_only_visible_tasks_for_member(): void
+    {
+        $sameNameProject = Project::create([
+            'name' => $this->project->name,
+            'owner_id' => $this->otherMember->id,
+        ]);
+
+        $otherTask = Task::create([
+            'project_id' => $sameNameProject->id,
+            'title' => 'Task in project with same name',
+            'status' => 'todo',
+            'assignee_id' => $this->assignee->id,
+        ]);
+
+        $unassignedTask = Task::create([
+            'project_id' => $this->project->id,
+            'title' => 'Unassigned task in the selected project',
+            'status' => 'todo',
+        ]);
+
+        $url = "/api/tasks?project_id={$this->project->id}";
+        $this->actingAs($this->admin)
+            ->getJson($url)
+            ->assertOk()
+            ->assertJsonPath('meta.total', 2)
+            ->assertJsonPath('data.1.id', $unassignedTask->id)
+            ->assertJsonMissing(['title' => $otherTask->title]);
+
+        $this->actingAs($this->assignee)
+            ->getJson($url)
+            ->assertOk()
+            ->assertJsonPath('meta.total', 1)
+            ->assertJsonPath('data.0.id', $this->task->id);
     }
 
     public function test_other_member_cannot_create_task_in_another_users_project_returns_403(): void

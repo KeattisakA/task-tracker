@@ -4,6 +4,7 @@ namespace App\Listeners;
 
 use App\Events\TaskAssigned;
 use App\Notifications\TaskAssignedNotification;
+use Illuminate\Notifications\Events\NotificationSent;
 use Illuminate\Support\Facades\Log;
 
 class SendTaskAssignedNotification
@@ -25,11 +26,27 @@ class SendTaskAssignedNotification
                 new TaskAssignedNotification($event->task)
             );
 
-            Log::channel('email')->info('Task assigned notification queued', [
+            $context = [
                 'task_id' => $event->task->id,
                 'assignee_id' => $assignee->id,
-                'email' => $assignee->email,
-            ]);
+            ];
+
+            Log::channel('job')->info('Task assigned notification queued', $context);
+            Log::channel('email')->info('Task assigned notification queued', $context);
         }
+    }
+
+    public function handleSent(NotificationSent $event): void
+    {
+        if (! $event->notification instanceof TaskAssignedNotification) {
+            return;
+        }
+
+        Log::channel($event->channel === 'mail' ? 'email' : 'job')
+            ->info('Task assigned notification sent', [
+                'channel' => $event->channel,
+                'task_id' => $event->notification->task->id,
+                'assignee_id' => $event->notifiable->getKey(),
+            ]);
     }
 }

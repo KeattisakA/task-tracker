@@ -11,14 +11,21 @@ class TaskService
 {
     public function assign(Task $task, User $to): Task
     {
-        $task->update(['assignee_id' => $to->id]);
-        TaskAssigned::dispatch($task);
+        $task->assignee()->associate($to);
+        $task->save();
+        $this->notifyAssignment($task);
+
+        return $task;
+    }
+
+    public function notifyAssignment(Task $task): void
+    {
         Log::info('Task assigned', [
             'task_id' => $task->id,
-            'assignee_id' => $to->id,
+            'assignee_id' => $task->assignee_id,
             'by_user_id' => auth()->id(),
         ]);
 
-        return $task;
+        TaskAssigned::dispatch($task);
     }
 }

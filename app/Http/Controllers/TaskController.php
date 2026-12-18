@@ -18,6 +18,15 @@ class TaskController extends Controller
 {
     public function index(Request $request)
     {
+        $filters = $request->validate([
+            'search' => ['nullable', 'string'],
+            'status' => ['nullable', 'in:todo,doing,done'],
+            'project_id' => ['nullable', 'integer', 'min:1'],
+        ]);
+        $search = $filters['search'] ?? null;
+        $status = $filters['status'] ?? null;
+        $projectId = $filters['project_id'] ?? null;
+
         $tasks = Task::with(['project.owner', 'comments', 'assignee'])
             ->when(
                 $request->user()->role !== 'admin',
@@ -26,19 +35,27 @@ class TaskController extends Controller
                         ->orWhereHas('project', fn ($p) => $p->where('owner_id', $request->user()->id));
                 }),
             )
-            ->when($request->search, fn ($q, $search) => $q->where('title', 'like', "%{$search}%"))
-            ->paginate(20);
+            ->when($search !== null, fn ($q) => $q->where('title', 'like', "%{$search}%"))
+            ->when($status !== null, fn ($q) => $q->where('status', $status))
+            ->when($projectId !== null, fn ($q) => $q->where('project_id', $projectId))
+            ->orderBy('id')
+            ->paginate(20)
+            ->withQueryString();
 
         return TaskResource::collection($tasks);
     }
 
-    public function store(StoreTaskRequest $request)
+    public function store(StoreTaskRequest $request, TaskService $service)
     {
         $project = Project::findOrFail($request->validated('project_id'));
         Gate::authorize('update', $project);
 
         $task = Task::create($request->validated());
         $task->load(['project.owner', 'assignee']);
+
+        if ($task->assignee_id !== null) {
+            $service->notifyAssignment($task);
+        }
 
         return response()->json($task, 201);
     }
