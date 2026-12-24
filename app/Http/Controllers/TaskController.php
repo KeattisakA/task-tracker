@@ -16,6 +16,13 @@ use Illuminate\Support\Facades\Gate;
 
 class TaskController extends Controller
 {
+    public function doneCount(Request $request)
+    {
+        $count = Task::visibleTo($request->user())->where('status', 'done')->count();
+
+        return response()->json(['done_count' => $count]);
+    }
+
     public function index(Request $request)
     {
         $filters = $request->validate([
@@ -28,13 +35,7 @@ class TaskController extends Controller
         $projectId = $filters['project_id'] ?? null;
 
         $tasks = Task::with(['project.owner', 'comments', 'assignee'])
-            ->when(
-                $request->user()->role !== 'admin',
-                fn ($q) => $q->where(function ($sub) use ($request) {
-                    $sub->where('assignee_id', $request->user()->id)
-                        ->orWhereHas('project', fn ($p) => $p->where('owner_id', $request->user()->id));
-                }),
-            )
+            ->visibleTo($request->user())
             ->when($search !== null, fn ($q) => $q->where('title', 'like', "%{$search}%"))
             ->when($status !== null, fn ($q) => $q->where('status', $status))
             ->when($projectId !== null, fn ($q) => $q->where('project_id', $projectId))
