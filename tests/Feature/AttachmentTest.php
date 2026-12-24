@@ -85,6 +85,32 @@ class AttachmentTest extends TestCase
         Storage::disk(config('filesystems.default'))->assertExists($attachment->path);
     }
 
+    public function test_assignee_cannot_delete_an_owners_file(): void
+    {
+        $id = $this->actingAs($this->owner)
+            ->postJson("/api/tasks/{$this->task->id}/attachments", [
+                'file' => UploadedFile::fake()->create('owner.pdf', 100, 'application/pdf'),
+                'uploaded_by' => $this->assignee->id,
+            ])->assertCreated()->json('data.id');
+
+        $this->assertDatabaseHas('attachments', ['id' => $id, 'uploaded_by' => $this->owner->id]);
+        $this->actingAs($this->assignee)->deleteJson("/api/attachments/$id")->assertForbidden();
+        $this->actingAs($this->owner)->deleteJson("/api/attachments/$id")->assertOk();
+    }
+
+    public function test_reassignment_does_not_transfer_file_deletion_rights(): void
+    {
+        $id = $this->actingAs($this->assignee)
+            ->postJson("/api/tasks/{$this->task->id}/attachments", [
+                'file' => UploadedFile::fake()->create('report.pdf', 100, 'application/pdf'),
+            ])->assertCreated()->json('data.id');
+
+        $this->task->update(['assignee_id' => $this->otherMember->id]);
+        $this->actingAs($this->assignee)->deleteJson("/api/attachments/$id")->assertForbidden();
+        $this->actingAs($this->otherMember)->deleteJson("/api/attachments/$id")->assertForbidden();
+        $this->assertDatabaseHas('attachments', ['id' => $id]);
+    }
+
     public function test_upload_fails_when_file_exceeds_size_or_wrong_mime(): void
     {
         // 6 MB file (exceeds 5120 KB limit)
@@ -136,7 +162,7 @@ class AttachmentTest extends TestCase
             ->get("/api/attachments/{$attachment->id}/download")
             ->assertStatus(200);
 
-        // Delete by assignee (who has update right on task)
+        // The current assignee uploaded this file.
         $this->actingAs($this->assignee)
             ->deleteJson("/api/attachments/{$attachment->id}")
             ->assertStatus(200);

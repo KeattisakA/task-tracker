@@ -8,6 +8,14 @@ use App\Http\Controllers\TaskController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
+// Reject malformed IDs before implicit model binding reaches the database.
+Route::patterns([
+    'task' => '[0-9]+',
+    'project' => '[0-9]+',
+    'comment' => '[0-9]+',
+    'attachment' => '[0-9]+',
+]);
+
 Route::get('/user', function (Request $request) {
     return $request->user();
 })->middleware('auth:sanctum');
@@ -18,6 +26,7 @@ Route::get('/public/attachments/{attachment}/download', [AttachmentController::c
 
 Route::middleware('auth:sanctum')->group(function () {
 
+    Route::get('/tasks/done-count', [TaskController::class, 'doneCount']);
     Route::apiResource('tasks', TaskController::class);
     Route::apiResource('projects', ProjectController::class);
 

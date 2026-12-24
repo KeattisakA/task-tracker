@@ -2,6 +2,7 @@
 
 namespace App\Policies;
 
+use App\Models\Attachment;
 use App\Models\Task;
 use App\Models\User;
 
@@ -55,6 +56,18 @@ class TaskPolicy
         // อนุญาตถ้า: เป็นเจ้าของ Project หรือ เป็นคนที่ถูกมอบหมายงานนี้ (Assignee)
         return $user->id === $task->project?->owner_id
             || $user->id === $task->assignee_id;
+    }
+
+    public function uploadAttachment(User $user, Task $task): bool
+    {
+        return $this->update($user, $task) || $user->id === $task->assignee_id;
+    }
+
+    public function deleteAttachment(User $user, Task $task, Attachment $attachment): bool
+    {
+        return $attachment->task_id === $task->id
+            && ($this->update($user, $task)
+                || ($user->id === $task->assignee_id && $user->id === $attachment->uploaded_by));
     }
 
     /**

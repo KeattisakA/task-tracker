@@ -18,6 +18,7 @@ class UpdateTaskRequest extends FormRequest
             'title' => ['sometimes', 'required', 'string', 'max:255'],
             'status' => ['sometimes', 'in:todo,doing,done'],
             'description' => ['nullable', 'string'],
+            'due_date' => ['sometimes', 'nullable', 'date', 'after_or_equal:today'],
         ];
     }
 }

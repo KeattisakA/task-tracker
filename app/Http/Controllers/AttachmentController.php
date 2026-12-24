@@ -13,7 +13,7 @@ class AttachmentController extends Controller
 {
     public function store(Request $request, Task $task)
     {
-        Gate::authorize('update', $task);
+        Gate::authorize('uploadAttachment', $task);
 
         $request->validate([
             'file' => ['required', 'file', 'max:5120', 'mimes:pdf,jpg,png,docx'],
@@ -24,6 +24,7 @@ class AttachmentController extends Controller
         $path = $file->store("tasks/{$task->id}", $disk);
 
         $attachment = $task->attachments()->create([
+            'uploaded_by' => $request->user()->id,
             'path' => $path,
             'original_name' => $file->getClientOriginalName(),
             'size' => $file->getSize(),
@@ -95,7 +96,7 @@ class AttachmentController extends Controller
 
     public function destroy(Attachment $attachment)
     {
-        Gate::authorize('update', $attachment->task);
+        Gate::authorize('deleteAttachment', [$attachment->task, $attachment]);
         Storage::disk(config('filesystems.default'))->delete($attachment->path);
         $attachment->delete();
 

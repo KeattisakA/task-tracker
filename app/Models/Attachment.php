@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Attributes\Table;
 use Illuminate\Database\Eloquent\Model;
 
 #[Table('attachments')]
-#[Fillable(['task_id', 'path', 'original_name', 'size'])]
+#[Fillable(['task_id', 'path', 'original_name', 'size', 'uploaded_by'])]
 class Attachment extends Model
 {
     public function task()

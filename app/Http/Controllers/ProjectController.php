@@ -14,7 +14,11 @@ class ProjectController extends Controller
 {
     public function index(Request $request)
     {
-        $project = Project::with(['tasks', 'owner'])
+        $project = Project::with('owner')
+            ->withCount([
+                'tasks' => fn ($tasks) => $tasks->visibleTo($request->user()),
+                'tasks as done_tasks_count' => fn ($tasks) => $tasks->visibleTo($request->user())->where('status', 'done'),
+            ])
             ->when(
                 $request->user()->role !== 'admin',
                 fn ($q) => $q->where(function ($sub) use ($request) {
@@ -42,7 +46,7 @@ class ProjectController extends Controller
     public function show(Project $project)
     {
         Gate::authorize('view', $project);
-        $project->load(['tasks', 'owner']);
+        $project->load('owner');
 
         return new ProjectResource($project);
     }
