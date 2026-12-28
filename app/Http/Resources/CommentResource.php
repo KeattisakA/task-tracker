@@ -13,6 +13,7 @@ class CommentResource extends JsonResource
             'id' => $this->id,
             'task_id' => $this->task_id,
             'body' => $this->body,
+            'author' => $this->whenLoaded('author', fn ($author) => $author->only(['id', 'name'])),
         ];
     }
 }

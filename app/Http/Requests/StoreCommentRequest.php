@@ -8,7 +8,7 @@ class StoreCommentRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return true;
+        return $this->user()->can('view', $this->route('task'));
     }
 
     public function rules(): array
