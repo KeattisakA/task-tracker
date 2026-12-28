@@ -46,3 +46,8 @@ jobs:
 
       - name: List routes
         run: php artisan route:list
+
+      - name: Run Laravel tests
+        env:
+          DB_DATABASE: ':memory:'
+        run: php artisan test

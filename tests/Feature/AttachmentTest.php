@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Attachment;
 use App\Models\Project;
 use App\Models\Task;
 use App\Models\User;
@@ -27,7 +28,8 @@ class AttachmentTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        Storage::fake(config('filesystems.default'));
+        config(['filesystems.default' => 'local']);
+        Storage::fake('local');
 
         $this->owner = User::forceCreate([
             'name' => 'Owner User',
@@ -174,7 +176,10 @@ class AttachmentTest extends TestCase
 
     public function test_authorized_user_can_get_s3_temporary_signed_url(): void
     {
-        Storage::fake('s3');
+        Storage::fake('s3')->buildTemporaryUrlsUsing(
+            fn ($path, $expires) => 'https://files.example.test/'.$path.'?expires='.$expires->getTimestamp()
+        );
+        $this->freezeTime();
         config(['filesystems.default' => 's3']);
 
         $file = UploadedFile::fake()->create('report.pdf', 500, 'application/pdf');
@@ -200,47 +205,92 @@ class AttachmentTest extends TestCase
                 'expires_in',
             ]);
 
+        $path = $this->task->attachments()->findOrFail($attachmentId)->path;
+        $expected = 'https://files.example.test/'.$path.'?expires='.now()->addMinutes(15)->timestamp;
+        $response->assertJsonPath('download_url', $expected);
+
         // Test download endpoint with S3 returns signed url
         $downloadResponse = $this->actingAs($this->owner)
             ->getJson("/api/attachments/{$attachmentId}/download");
 
-        $downloadResponse->assertStatus(200)
-            ->assertJsonStructure([
-                'download_url',
-                'expires_in',
-            ]);
+        $downloadResponse->assertOk()->assertJsonPath('download_url', $expected);
+        $this->get("/api/attachments/{$attachmentId}/download?redirect=1")->assertRedirect($expected);
     }
 
-    public function test_public_download_route_works_without_authentication(): void
+    public function test_guest_cannot_request_a_link_or_download_by_id(): void
     {
-        Storage::fake('local');
-        config(['filesystems.default' => 'local']);
+        $id = $this->createAttachment()->id;
 
-        $file = UploadedFile::fake()->create('public-notes.pdf', 300, 'application/pdf');
+        $this->getJson("/api/attachments/$id/signed-url")->assertUnauthorized();
+        $this->getJson("/api/attachments/$id/download")->assertUnauthorized();
+        $this->get("/api/public/attachments/$id/download")->assertForbidden();
+    }
 
-        $uploadResponse = $this->actingAs($this->assignee)
-            ->postJson("/api/tasks/{$this->task->id}/attachments", [
-                'file' => $file,
-            ]);
-
-        $attachmentId = $uploadResponse->json('data.id');
-
-        // Without actingAs (no auth token), local disk streams 200 OK
-        $this->get("/api/public/attachments/{$attachmentId}/download")
-            ->assertStatus(200);
-
-        // On S3 disk, redirects to temporary signed URL (302)
-        Storage::fake('s3');
+    public function test_unsigned_public_route_cannot_redirect_to_s3(): void
+    {
         config(['filesystems.default' => 's3']);
+        Storage::fake('s3');
+        $id = $this->createAttachment()->id;
 
-        $s3Upload = $this->actingAs($this->assignee)
-            ->postJson("/api/tasks/{$this->task->id}/attachments", [
-                'file' => $file,
-            ]);
+        $this->get("/api/public/attachments/$id/download")->assertForbidden();
+    }
 
-        $s3AttachmentId = $s3Upload->json('data.id');
+    public function test_unrelated_member_cannot_request_a_link_or_download(): void
+    {
+        $id = $this->createAttachment()->id;
 
-        $this->get("/api/public/attachments/{$s3AttachmentId}/download")
-            ->assertStatus(302);
+        $this->actingAs($this->otherMember);
+        $this->getJson("/api/attachments/$id/signed-url")->assertForbidden();
+        $this->getJson("/api/attachments/$id/download")->assertForbidden();
+    }
+
+    public function test_assignee_can_issue_a_local_link_valid_for_fifteen_minutes(): void
+    {
+        $this->freezeTime();
+        $id = $this->createAttachment()->id;
+
+        $url = $this->actingAs($this->assignee)
+            ->getJson("/api/attachments/$id/signed-url")
+            ->assertOk()
+            ->assertJsonPath('expires_in', '15 minutes')
+            ->json('download_url');
+
+        $this->app['auth']->forgetGuards();
+        $this->assertGuest();
+        $this->travel(14)->minutes();
+        $this->travel(59)->seconds();
+        $this->get($url)->assertOk()
+            ->assertDownload('notes.pdf')
+            ->assertStreamedContent('private notes');
+        $this->travel(2)->seconds();
+        $this->get($url)->assertForbidden();
+    }
+
+    public function test_signed_link_cannot_be_reused_for_another_attachment_or_modified(): void
+    {
+        $id = $this->createAttachment()->id;
+        $otherId = $this->createAttachment('other.pdf')->id;
+        $url = $this->actingAs($this->owner)
+            ->getJson("/api/attachments/$id/signed-url")
+            ->assertOk()->json('download_url');
+
+        $this->app['auth']->forgetGuards();
+        $this->get(str_replace("/$id/download", "/$otherId/download", $url))->assertForbidden();
+        $this->get($url.'&extra=1')->assertForbidden();
+        $extended = preg_replace('/expires=\d+/', 'expires='.now()->addDay()->timestamp, $url);
+        $this->get($extended)->assertForbidden();
+    }
+
+    private function createAttachment(string $name = 'notes.pdf'): Attachment
+    {
+        $path = "tasks/{$this->task->id}/$name";
+        Storage::disk()->put($path, 'private notes');
+
+        return $this->task->attachments()->create([
+            'uploaded_by' => $this->owner->id,
+            'path' => $path,
+            'original_name' => $name,
+            'size' => strlen('private notes'),
+        ]);
     }
 }
