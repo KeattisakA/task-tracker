@@ -1,0 +1,15 @@
+name: Hello CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+jobs:
+  hello:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: ls -la
+      - run: echo "Hello from ${{ github.ref_name }}"
