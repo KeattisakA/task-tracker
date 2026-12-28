@@ -22,7 +22,9 @@ Route::get('/user', function (Request $request) {
 
 Route::post('/register', [AuthController::class, 'register']);
 Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:5,1');
-Route::get('/public/attachments/{attachment}/download', [AttachmentController::class, 'publicDownload']);
+Route::get('/public/attachments/{attachment}/download', [AttachmentController::class, 'signedDownload'])
+    ->middleware('signed')
+    ->name('attachments.signed-download');
 
 Route::middleware('auth:sanctum')->group(function () {
 

@@ -5,12 +5,18 @@ namespace App\Http\Controllers;
 use App\Http\Resources\AttachmentResource;
 use App\Models\Attachment;
 use App\Models\Task;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\URL;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class AttachmentController extends Controller
 {
+    private const LINK_MINUTES = 15;
+
     public function store(Request $request, Task $task)
     {
         Gate::authorize('uploadAttachment', $task);
@@ -35,63 +41,33 @@ class AttachmentController extends Controller
             ->setStatusCode(201);
     }
 
-    /**
-     * ดาวน์โหลดไฟล์ (รองรับทั้ง Stream ตรง และ S3 Signed URL)
-     */
-    public function download(Request $request, Attachment $attachment)
+    public function download(Request $request, Attachment $attachment): StreamedResponse|JsonResponse|RedirectResponse
     {
         Gate::authorize('view', $attachment->task);
 
-        $disk = config('filesystems.default');
-
-        if ($disk === 's3') {
-            $url = $this->makeSignedUrl($attachment);
-
-            if ($request->boolean('redirect', false)) {
-                return redirect()->away($url);
-            }
-
-            return response()->json([
-                'download_url' => $url,
-                'expires_in' => '15 minutes',
-            ]);
+        if (config('filesystems.default') !== 's3') {
+            return $this->streamFile($attachment);
         }
 
-        return Storage::disk($disk)->download(
-            $attachment->path,
-            $attachment->original_name
-        );
+        if ($request->boolean('redirect')) {
+            return redirect()->away($this->makeSignedUrl($attachment))
+                ->header('Cache-Control', 'private, no-store');
+        }
+
+        return $this->linkResponse($attachment);
     }
 
-    /**
-     * สร้าง Signed URL ชั่วคราว (15 นาที) สำหรับดาวน์โหลดไฟล์จาก S3 โดยตรง
-     */
-    public function signedUrl(Attachment $attachment)
+    public function signedUrl(Attachment $attachment): JsonResponse
     {
         Gate::authorize('view', $attachment->task);
 
-        return response()->json([
-            'download_url' => $this->makeSignedUrl($attachment),
-            'expires_in' => '15 minutes',
-        ]);
+        return $this->linkResponse($attachment);
     }
 
-    /**
-     * Public Download Route (ไม่ต้องมี Auth / Token)
-     * ใครที่มีลิงก์นี้สามารถดาวน์โหลดไฟล์ได้ทันที
-     */
-    public function publicDownload(Attachment $attachment)
+    public function signedDownload(string $attachment): StreamedResponse
     {
-        $disk = config('filesystems.default');
-
-        if ($disk === 's3') {
-            return redirect()->away($this->makeSignedUrl($attachment));
-        }
-
-        return Storage::disk($disk)->download(
-            $attachment->path,
-            $attachment->original_name
-        );
+        // Resolve the attachment only after the signed middleware validates the URL.
+        return $this->streamFile(Attachment::findOrFail($attachment));
     }
 
     public function destroy(Attachment $attachment)
@@ -105,12 +81,38 @@ class AttachmentController extends Controller
         ], 200);
     }
 
+    private function streamFile(Attachment $attachment): StreamedResponse
+    {
+        return Storage::disk()->download($attachment->path, $attachment->original_name, [
+            'Cache-Control' => 'private, no-store',
+        ]);
+    }
+
+    private function linkResponse(Attachment $attachment): JsonResponse
+    {
+        return response()->json([
+            'download_url' => $this->makeSignedUrl($attachment),
+            'expires_in' => self::LINK_MINUTES.' minutes',
+        ])->header('Cache-Control', 'private, no-store');
+    }
+
     private function makeSignedUrl(Attachment $attachment): string
     {
+        $expiresAt = now()->addMinutes(self::LINK_MINUTES);
+
+        if (config('filesystems.default') !== 's3') {
+            return URL::temporarySignedRoute(
+                'attachments.signed-download',
+                $expiresAt,
+                ['attachment' => $attachment->getKey()]
+            );
+        }
+
         return Storage::disk('s3')->temporaryUrl(
             $attachment->path,
-            now()->addMinutes(15),
+            $expiresAt,
             [
+                'ResponseCacheControl' => 'private, no-store',
                 'ResponseContentDisposition' => 'attachment; filename="'.$attachment->original_name.'"',
             ]
         );
