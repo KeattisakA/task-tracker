@@ -46,6 +46,9 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::patch('/tasks/{task}/status', [TaskController::class, 'updateStatus']);
 
     Route::post('/projects/{project}/report', [ProjectController::class, 'generateReport']);
+    Route::get('/projects/{project}/reports/{report}/download', [ProjectController::class, 'downloadReport'])
+        ->whereUuid('report')
+        ->name('projects.reports.download');
 
     Route::post('/tasks/{task}/attachments', [AttachmentController::class, 'store']);
     Route::get('/attachments/{attachment}/download', [AttachmentController::class, 'download']);

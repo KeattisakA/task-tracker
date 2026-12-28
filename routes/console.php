@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\ProjectReport;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
@@ -9,3 +10,4 @@ Artisan::command('inspire', function () {
 })->purpose('Display an inspiring quote');
 
 Schedule::command('sanctum:prune-expired --hours=0')->daily();
+Schedule::command('model:prune', ['--model' => [ProjectReport::class]])->daily();
