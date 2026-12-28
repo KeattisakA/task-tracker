@@ -8,6 +8,7 @@ use App\Models\Task;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
@@ -16,6 +17,17 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 class AttachmentController extends Controller
 {
     private const LINK_MINUTES = 15;
+
+    public function index(Task $task): AnonymousResourceCollection
+    {
+        Gate::authorize('view', $task);
+
+        $attachments = $task->attachments()
+            ->latest()->orderByDesc('id')
+            ->paginate(10);
+
+        return AttachmentResource::collection($attachments);
+    }
 
     public function store(Request $request, Task $task)
     {

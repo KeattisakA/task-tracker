@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Table('tasks')]
 #[Fillable(['project_id', 'assignee_id', 'title', 'description', 'status', 'due_date'])]
@@ -43,8 +44,8 @@ class Task extends Model
         return $this->hasMany(Comment::class);
     }
 
-    public function attachments()
+    public function attachments(): HasMany
     {
-        return $this->hasMany(Attachment::class);
+        return $this->hasMany(Attachment::class)->chaperone('task');
     }
 }

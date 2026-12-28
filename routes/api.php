@@ -50,6 +50,7 @@ Route::middleware('auth:sanctum')->group(function () {
         ->whereUuid('report')
         ->name('projects.reports.download');
 
+    Route::get('/tasks/{task}/attachments', [AttachmentController::class, 'index']);
     Route::post('/tasks/{task}/attachments', [AttachmentController::class, 'store']);
     Route::get('/attachments/{attachment}/download', [AttachmentController::class, 'download']);
     Route::get('/attachments/{attachment}/signed-url', [AttachmentController::class, 'signedUrl']);

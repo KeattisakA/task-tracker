@@ -67,6 +67,90 @@ class AttachmentTest extends TestCase
         ]);
     }
 
+    public function test_assignee_sees_only_this_tasks_files_and_can_delete_only_their_own(): void
+    {
+        $this->freezeTime();
+        $ownerFile = $this->createAttachment();
+        $mine = $this->createAttachment('ของฉัน.pdf', $this->assignee);
+        $otherTask = $this->project->tasks()->create(['title' => 'Another task', 'assignee_id' => $this->assignee->id]);
+        $otherTask->attachments()->create(['path' => 'private/other.pdf', 'original_name' => 'other.pdf', 'size' => 4]);
+
+        $this->actingAs($this->assignee)->getJson("/api/tasks/{$this->task->id}/attachments")
+            ->assertOk()
+            ->assertJsonPath('meta.total', 2)
+            ->assertJsonCount(2, 'data')
+            ->assertJsonPath('data.0.id', $mine->id)
+            ->assertJsonPath('data.0.task_id', $this->task->id)
+            ->assertJsonPath('data.0.original_name', 'ของฉัน.pdf')
+            ->assertJsonPath('data.0.size', $mine->size)
+            ->assertJsonPath('data.0.created_at', $mine->created_at->toJSON())
+            ->assertJsonPath('data.0.can_delete', true)
+            ->assertJsonPath('data.1.id', $ownerFile->id)
+            ->assertJsonPath('data.1.can_delete', false)
+            ->assertJsonMissingPath('data.0.path')
+            ->assertJsonMissingPath('data.0.uploaded_by')
+            ->assertJsonMissingPath('data.0.download_url');
+    }
+
+    public function test_list_marks_other_users_files_and_legacy_files_deletable_for_owner_and_admin(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $this->createAttachment('shared.pdf', $this->assignee);
+        $this->createAttachment('legacy.pdf')->update(['uploaded_by' => null]);
+        $url = "/api/tasks/{$this->task->id}/attachments";
+
+        foreach ([$this->owner, $admin] as $viewer) {
+            $this->actingAs($viewer)->getJson($url)->assertOk()
+                ->assertJsonPath('data.0.can_delete', true)
+                ->assertJsonPath('data.1.can_delete', true);
+        }
+
+        $this->actingAs($this->assignee)->getJson($url)->assertOk()
+            ->assertJsonPath('data.0.original_name', 'legacy.pdf')
+            ->assertJsonPath('data.0.can_delete', false);
+    }
+
+    public function test_attachment_list_denies_guests_and_users_assigned_only_to_another_task(): void
+    {
+        $this->createAttachment();
+        $this->project->tasks()->create(['title' => 'Other task', 'assignee_id' => $this->otherMember->id]);
+        $url = "/api/tasks/{$this->task->id}/attachments";
+
+        $this->getJson($url)->assertUnauthorized();
+        $this->actingAs($this->otherMember)->getJson($url)->assertForbidden()->assertJsonMissingPath('data');
+    }
+
+    public function test_empty_attachment_list_and_missing_task_have_different_responses(): void
+    {
+        $this->actingAs($this->owner)->getJson("/api/tasks/{$this->task->id}/attachments")
+            ->assertOk()->assertJsonPath('data', [])->assertJsonPath('meta.total', 0);
+        $this->getJson('/api/tasks/999999/attachments')->assertNotFound();
+    }
+
+    public function test_attachment_list_paginates_newest_first_without_per_file_queries(): void
+    {
+        $this->freezeTime();
+        foreach (range(1, 10) as $number) {
+            $this->createAttachment("file-$number.pdf");
+        }
+        $this->travel(-1)->minute();
+        $oldest = $this->createAttachment('oldest.pdf');
+
+        $url = "/api/tasks/{$this->task->id}/attachments";
+        $this->actingAs($this->assignee);
+        // Each page loads the task, project, attachment count and page of files.
+        $this->expectsDatabaseQueryCount(8);
+        $this->getJson($url)->assertOk()
+            ->assertJsonCount(10, 'data')
+            ->assertJsonPath('data.0.original_name', 'file-10.pdf')
+            ->assertJsonPath('data.9.original_name', 'file-1.pdf')
+            ->assertJsonPath('meta.per_page', 10)
+            ->assertJsonPath('meta.total', 11);
+        $this->getJson($url.'?page=2')->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $oldest->id);
+    }
+
     public function test_user_with_permission_can_upload_attachment(): void
     {
         $file = UploadedFile::fake()->create('document.pdf', 1024, 'application/pdf');
@@ -77,6 +161,7 @@ class AttachmentTest extends TestCase
             ]);
 
         $response->assertStatus(201)
+            ->assertJsonPath('data.can_delete', true)
             ->assertJsonStructure([
                 'data' => ['id', 'task_id', 'original_name', 'size', 'created_at'],
             ]);
@@ -108,6 +193,11 @@ class AttachmentTest extends TestCase
             ])->assertCreated()->json('data.id');
 
         $this->task->update(['assignee_id' => $this->otherMember->id]);
+        $url = "/api/tasks/{$this->task->id}/attachments";
+        $this->actingAs($this->assignee)->getJson($url)->assertForbidden();
+        $this->actingAs($this->otherMember)->getJson($url)->assertOk()
+            ->assertJsonPath('data.0.id', $id)
+            ->assertJsonPath('data.0.can_delete', false);
         $this->actingAs($this->assignee)->deleteJson("/api/attachments/$id")->assertForbidden();
         $this->actingAs($this->otherMember)->deleteJson("/api/attachments/$id")->assertForbidden();
         $this->assertDatabaseHas('attachments', ['id' => $id]);
@@ -281,13 +371,13 @@ class AttachmentTest extends TestCase
         $this->get($extended)->assertForbidden();
     }
 
-    private function createAttachment(string $name = 'notes.pdf'): Attachment
+    private function createAttachment(string $name = 'notes.pdf', ?User $uploader = null): Attachment
     {
         $path = "tasks/{$this->task->id}/$name";
         Storage::disk()->put($path, 'private notes');
 
         return $this->task->attachments()->create([
-            'uploaded_by' => $this->owner->id,
+            'uploaded_by' => ($uploader ?? $this->owner)->id,
             'path' => $path,
             'original_name' => $name,
             'size' => strlen('private notes'),

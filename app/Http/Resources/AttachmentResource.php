@@ -15,6 +15,7 @@ class AttachmentResource extends JsonResource
             'original_name' => $this->original_name,
             'size' => $this->size,
             'created_at' => $this->created_at,
+            'can_delete' => $request->user()->can('deleteAttachment', [$this->task, $this->resource]),
         ];
     }
 }
