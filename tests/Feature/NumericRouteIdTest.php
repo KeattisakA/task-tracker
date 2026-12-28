@@ -24,6 +24,7 @@ class NumericRouteIdTest extends TestCase
             ['PATCH', 'tasks/1.5/status'],
             ['POST', 'tasks/-1/assign'],
             ['GET', 'tasks/1x/comments'],
+            ['GET', 'tasks/1x/attachments'],
             ['POST', 'tasks/1x/attachments'],
             ['GET', 'projects/1abc'],
             ['PUT', 'projects/1abc'],
