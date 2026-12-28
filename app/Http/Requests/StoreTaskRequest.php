@@ -14,11 +14,11 @@ class StoreTaskRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'project_id'  => ['required', 'exists:projects,id'],
-            'title'       => ['required', 'string', 'max:255'],
+            'project_id' => ['required', 'exists:projects,id'],
+            'title' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string'],
-            'status'      => ['sometimes', 'in:todo,doing,done'],
-            'due_date'    => ['nullable', 'date', 'after_or_equal:today'],
+            'status' => ['sometimes', 'in:todo,doing,done'],
+            'due_date' => ['nullable', 'date', 'after_or_equal:today'],
             'assignee_id' => ['sometimes', 'nullable', 'exists:users,id'],
         ];
     }
