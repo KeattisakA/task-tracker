@@ -172,6 +172,40 @@ class AttachmentTest extends TestCase
         Storage::disk(config('filesystems.default'))->assertExists($attachment->path);
     }
 
+    public function test_exactly_five_megabytes_can_be_uploaded_listed_and_downloaded(): void
+    {
+        $bytes = 5 * 1024 * 1024;
+        $content = str_pad("%PDF-1.4\n", $bytes - 6)."%%EOF\n";
+        $file = UploadedFile::fake()->createWithContent('report.pdf', $content);
+        $url = "/api/tasks/{$this->task->id}/attachments";
+
+        $id = $this->actingAs($this->assignee)->postJson($url, ['file' => $file])
+            ->assertCreated()
+            ->assertJsonPath('data.size', $bytes)
+            ->assertJsonPath('data.can_delete', true)
+            ->json('data.id');
+
+        $this->actingAs($this->owner)->getJson($url)
+            ->assertOk()
+            ->assertJsonPath('data.0.id', $id)
+            ->assertJsonPath('data.0.size', $bytes);
+        $this->get("/api/attachments/$id/download")
+            ->assertOk()->assertDownload('report.pdf')->assertStreamedContent($content);
+    }
+
+    public function test_one_byte_over_five_megabytes_is_rejected_without_saving_a_file(): void
+    {
+        $content = str_pad("%PDF-1.4\n", 5 * 1024 * 1024 + 1);
+        $file = UploadedFile::fake()->createWithContent('large.pdf', $content);
+        $this->actingAs($this->assignee)
+            ->postJson("/api/tasks/{$this->task->id}/attachments", ['file' => $file])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('file');
+
+        $this->assertDatabaseCount('attachments', 0);
+        $this->assertSame([], Storage::disk('local')->allFiles());
+    }
+
     public function test_assignee_cannot_delete_an_owners_file(): void
     {
         $id = $this->actingAs($this->owner)
