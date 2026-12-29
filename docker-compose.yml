@@ -8,6 +8,7 @@ x-laravel: &laravel
     - .:/var/www/html
     - vendor:/var/www/html/vendor
     - bootstrap-cache:/var/www/html/bootstrap/cache
+    - ./docker/php/uploads.ini:/usr/local/etc/php/conf.d/zz-uploads.ini:ro
   environment:
     APP_ENV: local
     DB_CONNECTION: mysql
@@ -24,6 +25,8 @@ x-laravel: &laravel
 services:
   mysql:
     image: mysql:8.4
+    ports:
+      - "127.0.0.1:3307:3306"
     environment:
       MYSQL_DATABASE: task_tracker
       MYSQL_USER: tracker
